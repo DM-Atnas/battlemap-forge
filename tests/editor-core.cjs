@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const html=fs.readFileSync('editor.html','utf8'),ids=Array.from(html.matchAll(/id="([^"]+)"/g),m=>m[1]);
+const no=()=>{};
+const ctx=new Proxy({}, {get:(o,k)=>o[k]??no,set:(o,k,v)=>(o[k]=v,true)});
+const nodes=Object.fromEntries(ids.map(id=>[id,{value:'',checked:false,width:800,height:800,style:{},dataset:{},getContext:()=>ctx,addEventListener:no,querySelectorAll:()=>[],setPointerCapture:no}]));
+Object.assign(nodes.layout,{value:'dungeon'});nodes.theme.value='crypt';nodes.count.value='12';nodes.mapWidth.value='40';nodes.mapHeight.value='40';nodes.grid.checked=true;
+const window={};const sandbox={document:{getElementById:id=>nodes[id]},window,Date,Math,JSON,Object,Array,Number,Set,console,alert:no,prompt:()=> 'yes',confirm:()=>true};
+vm.runInNewContext(fs.readFileSync('editor.js','utf8'),sandbox);
+const engine=window.forgeEditor;
+let p=engine.capture();assert(p.rooms.length>=3);assert.equal(p.mapWidth,40);
+nodes.addTrap.onclick();p=engine.capture();assert(p.rooms[0].trap?.name);
+nodes.roomName.oninput({target:{value:'Test room'}});assert.equal(engine.capture().rooms[0].name,'Test room');
+nodes.mapWidth.value='70';nodes.mapHeight.value='55';nodes.resizeMap.onclick();p=engine.capture();assert.equal(p.mapWidth,70);assert.equal(p.mapHeight,55);
+engine.restore(p);assert.equal(engine.capture().rooms[0].name,'Test room');assert(engine.capture().rooms[0].trap?.name);
+assert.throws(()=>engine.restore({...p,mapWidth:0.5}),/Invalid map dimensions/);assert.throws(()=>engine.restore({...p,rooms:[{...p.rooms[0],x:10000}]}),/Invalid room geometry/);
+console.log('PASS: editor startup, trap, rename, resize, capture/restore, invalid import rejection (mock DOM)');

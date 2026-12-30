@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>Battlemap Forge</title><link rel="stylesheet" href="app.css"><script type="module" src="app.js"></script></head>
+<body>
+<header class="masthead"><a class="brand" href="./"><span class="brandmark">◆</span><span>Battlemap <b>Forge</b></span></a><div class="mast-actions"><span id="account" class="muted">DM workspace</span><button id="logout" hidden>Sign out</button></div></header>
+<main>
+<section id="login" class="login-layout">
+ <div class="login-art" aria-hidden="true"><div class="dungeon-preview"><div class="chamber c1"></div><div class="chamber c2"></div><div class="chamber c3"></div><div class="chamber c4"></div><div class="corridor h1"></div><div class="corridor v1"></div><div class="corridor h2"></div><div class="chamber c5"></div></div></div>
+ <div class="login-content"><div class="eyebrow">Dungeon preparation</div><h1>Build the next<br>adventure.</h1><p>Generate the ordinary. Handcraft the memorable.</p><form id="login-form"><label for="email">DM email</label><input id="email" type="email" autocomplete="username" required><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><button class="primary" type="submit" id="signin">Enter the Forge</button><div id="login-error" role="alert" class="feedback"></div></form><p class="fine">Access is restricted to approved dungeon masters. This workspace is separate from player-facing tools.</p><a href="editor.html" class="muted">Open standalone map editor (no cloud data)</a></div>
+</section>
+<section id="workspace" hidden>
+ <div class="workspace-head">
+ <div><div class="eyebrow">Campaign workspace</div><h1 id="heading">Your campaigns</h1><p id="subtitle" class="muted">Open a saved floor or create a new one.</p></div>
+ <div class="head-actions"><button id="backup">Campaign backup</button><button id="refresh">Refresh list</button><button id="new-campaign" class="primary">+ Campaign</button></div></div>
+ <div id="workspace-error" role="alert" class="feedback"></div>
+ <div id="campaign-bar" class="campaign-bar"><div class="control"><label for="campaigns">Campaign</label><select id="campaigns"><option value="">No campaigns yet</option></select></div><div class="control"><label for="floors">Floor</label><select id="floors"><option value="">Choose a floor</option></select></div><button id="new-floor" class="primary" disabled>+ Floor</button><button id="rename-floor" disabled>Floor details</button></div>
+ <div id="empty-floor" class="empty"><h2>Start your first floor</h2><p>Create a campaign and a floor to open the map editor. Your layouts will be saved privately in the Forge.</p></div>
+ <section id="floor-workspace" hidden>
+  <div class="floor-head"><div><h2 id="floor-title"></h2><div id="save-status" role="status" class="muted">Loading map…</div></div><div class="head-actions"><button id="save-now" class="primary">Save now</button><button id="floor-backup">Floor backup</button></div></div>
+  <details id="readiness-panel"><summary><span>Preparation checklist</span> <span id="readiness-count" class="muted"></span></summary><div id="readiness" class="check-grid"></div></details>
+  <iframe id="editor-frame" title="Interactive map editor" hidden></iframe>
+ </section>
+</section>
+</main>
+<dialog id="campaign-dialog"><form id="campaign-form"><h2>New campaign</h2><label for="campaign-name">Campaign name</label><input id="campaign-name" maxlength="120" required placeholder="Campaign name"><div class="dialog-actions"><button type="button" data-close="campaign-dialog">Cancel</button><button type="submit" class="primary">Create campaign</button></div></form></dialog>
+<dialog id="floor-dialog"><form id="floor-form"><h2 id="floor-dialog-title">New floor</h2><label for="floor-number">Floor number</label><input id="floor-number" type="number" min="-9999" max="9999" required value="1"><label for="floor-name">Floor name</label><input id="floor-name" maxlength="120" required placeholder="A new dungeon"><label for="floor-type">Floor type</label><select id="floor-type"><option>Dungeon</option><option>Sanctuary</option><option>Boss</option><option>Maintenance</option><option>Special</option></select><div class="dialog-actions"><button type="button" data-close="floor-dialog">Cancel</button><button type="submit" class="primary">Save floor</button></div></form></dialog>
+<footer>Battlemap Forge · Development foundation</footer>
+</body></html>

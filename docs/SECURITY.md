@@ -1,0 +1,4 @@
+# Security and persistence
+The public repository contains generic app code only. The database is a separate project and has no public data access. A Supabase Auth user must be explicitly added to forge_members before they can read or write their own campaign data. No public sign-up UI; enable account creation only through admin setup, and disable public signups in the Auth settings. Never insert DM credentials, user records or campaign content in this repository. The browser uses a Supabase publishable key, not a secret/service key.
+The floor editor serializes the map into a JSON object; cloud writes use a revision filter to avoid silent overwrites. Preserve local JSON exports for backups. There is deliberately no direct client delete privilege.
+The first milestone retains the V4 room geometry and rendering; it is not the complete V5 shape engine. The library and treasure tables are a foundation, not yet a finished UI.
