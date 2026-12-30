@@ -7,6 +7,7 @@ Object.assign(nodes.layout,{value:'dungeon'});nodes.theme.value='crypt';nodes.co
 const window={ForgeGeometry:G,ForgeMarkers:require('../markers')};const sandbox={document:{getElementById:id=>nodes[id],addEventListener:no},window,Date,Math,JSON,Object,Array,Number,Set,console,alert:s=>errors.push(s),prompt:()=> 'yes',confirm:()=>true};
 vm.runInNewContext(fs.readFileSync('editor.js','utf8'),sandbox);
 const engine=window.forgeEditor,click=id=>nodes[id].onclick(),change=(id,value)=>{nodes[id].value=value;nodes[id].onchange({target:{value}})},select=(id,shiftKey=false)=>nodes.directory.onclick({target:{closest:()=>({dataset:{id}})},shiftKey});
+assert(nodes.markerPreset.innerHTML.includes('[M] Maintenance chamber entrance'));assert(nodes.markerPreset.innerHTML.includes('[S] Secret door'));assert(nodes.markerPreset.innerHTML.includes('[T] Trap location'));
 let p=engine.capture();assert(p.rooms.length>=3);assert.equal(p.mapWidth,40);
 click('addTrap');p=engine.capture();assert(p.rooms[0].trap?.name);
 nodes.roomName.oninput({target:{value:'Test room'}});assert.equal(engine.capture().rooms[0].name,'Test room');
