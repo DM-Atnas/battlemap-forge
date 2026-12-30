@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),G=require('../geometry'),M=require('../markers');
+const room=(id,x,y,w=10,h=8)=>({id,x,y,w,h,shape:'rectangle',rotation:0,group:null});
+const mk=(r,t,p)=>({id:1,...M.defaults(t),...M.findPlacement(t,p,r,G.plan(r,[],'manual',2,40,40),40,40)});
+let rooms=[room(1,4,4),room(2,23,4)];let geo=G.plan(rooms,[],'manual',2,40,40);
+let secret=mk(rooms,'maintenance',{x:4.1,y:7.8});assert.equal(secret.visibility,'gm');assert.equal(secret.roomId,1);assert.equal(secret.side,'W');assert.equal(M.locate(secret,rooms,geo).x,4);
+let cache=mk(rooms,'treasure',{x:8.3,y:8.4});assert.equal(cache.roomId,1);assert.equal(M.locate(cache,rooms,geo).x,8.5);
+assert.equal(M.findPlacement('secret',{x:17,y:20},rooms,geo,40,40),null);
+assert.equal(M.findPlacement('trap',{x:17,y:20},rooms,geo,40,40),null);
+rooms[0].x+=3;rooms[0].y+=2;geo=G.plan(rooms,[],'manual',2,40,40);assert.equal(M.locate(secret,rooms,geo).x,7);assert.equal(M.locate(cache,rooms,geo).x,11.5);
+M.rotate(secret);[rooms[0].w,rooms[0].h]=[rooms[0].h,rooms[0].w];rooms[0].rotation=90;geo=G.plan(rooms,[],'manual',2,40,40);assert.equal(M.locate(secret,rooms,geo).side,'N');
+assert.equal(M.locate({...secret,unplaced:true},rooms,geo),null);assert.equal(M.normalize([secret],new Set([1,2]),40,40).length,1);
+assert.throws(()=>M.normalize([secret,secret],new Set([1,2]),40,40),/ID/);assert.throws(()=>M.normalize([{...secret,visibility:'bogus'}],new Set([1,2]),40,40),/visibility/);
+assert.deepEqual(M.stampBounds({x:0,y:.5,axis:'v'},40,40),{x:0,y:0,size:2});
+assert.deepEqual(M.stampBounds({x:7.5,y:7.5,axis:null},40,40),{x:7,y:7,size:1});
+console.log('PASS: preset defaults, tile and true wall snapping, invalid placement rejection, movement/rotation anchors, visibility validation, aligned individual stamps.');

@@ -4,7 +4,7 @@ assert.equal(new Set(ids).size,ids.length,'unique HTML IDs');
 const no=()=>{},errors=[],listeners={},ctx=new Proxy({}, {get:(o,k)=>o[k]??no,set:(o,k,v)=>(o[k]=v,true)});
 const nodes=Object.fromEntries(ids.map(id=>[id,{value:'',checked:false,width:800,height:800,style:{},dataset:{},getContext:()=>ctx,addEventListener:(name,cb)=>listeners[id+':'+name]=cb,querySelectorAll:()=>[],setPointerCapture:no,getBoundingClientRect(){return {left:0,top:0,width:this.width,height:this.height}}}]));
 Object.assign(nodes.layout,{value:'dungeon'});nodes.theme.value='crypt';nodes.count.value='12';nodes.mapWidth.value='40';nodes.mapHeight.value='40';nodes.grid.checked=true;nodes.shapeMix.value='classic';
-const window={ForgeGeometry:G};const sandbox={document:{getElementById:id=>nodes[id],addEventListener:no},window,Date,Math,JSON,Object,Array,Number,Set,console,alert:s=>errors.push(s),prompt:()=> 'yes',confirm:()=>true};
+const window={ForgeGeometry:G,ForgeMarkers:require('../markers')};const sandbox={document:{getElementById:id=>nodes[id],addEventListener:no},window,Date,Math,JSON,Object,Array,Number,Set,console,alert:s=>errors.push(s),prompt:()=> 'yes',confirm:()=>true};
 vm.runInNewContext(fs.readFileSync('editor.js','utf8'),sandbox);
 const engine=window.forgeEditor,click=id=>nodes[id].onclick(),change=(id,value)=>{nodes[id].value=value;nodes[id].onchange({target:{value}})},select=(id,shiftKey=false)=>nodes.directory.onclick({target:{closest:()=>({dataset:{id}})},shiftKey});
 let p=engine.capture();assert(p.rooms.length>=3);assert.equal(p.mapWidth,40);
@@ -14,7 +14,7 @@ click('undo');assert.notEqual(engine.capture().rooms[0].name,'Test room');click(
 nodes.mapWidth.value='70';nodes.mapHeight.value='55';click('resizeMap');p=engine.capture();assert.equal(p.mapWidth,70);assert.equal(p.mapHeight,55);
 engine.restore(p);assert.equal(engine.capture().rooms[0].name,'Test room');assert(engine.capture().rooms[0].trap?.name);
 assert.throws(()=>engine.restore({...p,mapWidth:0.5}),/Invalid map dimensions/);assert.throws(()=>engine.restore({...p,rooms:[{...p.rooms[0],x:10000}]}),/Invalid room geometry/);
-const old=JSON.parse(JSON.stringify(p));old.version=2;old.rooms.forEach(r=>{delete r.shape;delete r.rotation;delete r.group});engine.restore(old);p=engine.capture();assert(p.rooms.every(r=>r.shape==='rectangle'));assert.equal(p.version,3);assert.equal(p.rooms[0].name,'Test room');
+const old=JSON.parse(JSON.stringify(p));old.version=2;old.rooms.forEach(r=>{delete r.shape;delete r.rotation;delete r.group});engine.restore(old);p=engine.capture();assert(p.rooms.every(r=>r.shape==='rectangle'));assert.equal(p.version,4);assert.equal(p.rooms[0].name,'Test room');
 function r(id,x,y,w,h,shape='rectangle'){return {id,x,y,w,h,shape,rotation:0,group:null,name:'Room '+id,purpose:'Ordinary',notes:'test note',trap:null,lockLayout:false,lockAll:false}}
 const a=r(1,10,10,17,17,'ring'),b=r(2,10,10,17,17,'cross'),c=r(3,32,32,6,6);
 const fixture={...p,rooms:[a,b,c],stairsDown:1,stairsUp:2,manual:[],corridorMode:'manual'};
@@ -36,3 +36,20 @@ click('blankMap');assert.equal(engine.capture().rooms.length,0);assert(!nodes.ad
 click('undo');assert.equal(engine.capture().rooms.length,1);click('redo');assert.equal(engine.capture().rooms.length,2);
 assert.deepEqual(errors,[]);
 console.log('PASS: legacy import, trap/notes, undo/redo, resize, ring + cross union, merge drag, drag autosave isolation, rotation, manual corridors, locks, blank canvas, add/duplicate, reload.');
+// Fresh synthetic map for marker editor and compatibility tests.
+engine.restore({...fixture,rooms:[r(1,4,4,10,8),r(2,24,7,6,6)],stairsDown:1,stairsUp:2,manual:[],corridorMode:'manual',markers:[],markerSequence:0});
+click('markerMode');nodes.markerPreset.value='maintenance';click('placeMarker');listeners['map:pointerdown'](point(4.2,7.5));
+p=engine.capture();assert.equal(p.markers.length,1);assert.equal(p.markers[0].type,'maintenance');assert.equal(p.markers[0].visibility,'gm');assert.equal(p.markers[0].roomId,1);assert.equal(p.markers[0].side,'W');
+nodes.markerDestination.oninput({target:{value:'Repair chamber A'}});nodes.markerNotes.oninput({target:{value:'Keep this private'}});
+assert.equal(engine.capture().markers[0].notes,'Keep this private');click('undo');assert.notEqual(engine.capture().markers[0].notes,'Keep this private');click('redo');assert.equal(engine.capture().markers[0].notes,'Keep this private');
+p=engine.capture();engine.restore(p);assert.equal(engine.capture().markers[0].destination,'Repair chamber A');
+click('roomMode');select(1);nodes.roomX.value='8';nodes.roomY.value='6';click('applyPosition');p=engine.capture();
+const M=require('../markers');assert.equal(M.locate(p.markers[0],p.rooms,G.plan(p.rooms,p.manual,p.corridorMode,p.corridorWidth,p.mapWidth,p.mapHeight)).x,8);
+click('markerMode');nodes.markerDirectory.onclick({target:{closest:()=>({dataset:{marker:'1'}})}});change('markerVisibility','public');assert.equal(engine.capture().markers[0].visibility,'public');click('undo');assert.equal(engine.capture().markers[0].visibility,'gm');
+click('roomMode');select(1);nodes.lockAll.onchange({target:{checked:true}});click('markerMode');nodes.markerDirectory.onclick({target:{closest:()=>({dataset:{marker:'1'}})}});assert(nodes.deleteMarker.disabled&&nodes.markerNotes.disabled);click('roomMode');select(1);nodes.lockAll.onchange({target:{checked:false}});nodes.lockLayout.onchange({target:{checked:false}});click('removeRoom');p=engine.capture();assert.equal(p.markers.length,1);assert(p.markers[0].unplaced);assert.equal(p.markers[0].notes,'Keep this private');
+click('undo');p=engine.capture();assert(!p.markers[0].unplaced);assert.equal(p.markers[0].roomId,1);
+click('markerMode');nodes.markerDirectory.onclick({target:{closest:()=>({dataset:{marker:'1'}})}});click('moveMarker');listeners['map:pointerdown'](point(24.1,9.5));p=engine.capture();assert.equal(p.markers[0].roomId,2);
+click('undo');assert.equal(engine.capture().markers[0].roomId,1);click('redo');assert.equal(engine.capture().markers[0].roomId,2);
+click('blankMap');p=engine.capture();assert.equal(p.rooms.length,0);assert.equal(p.markers.length,1);assert(p.markers[0].unplaced);assert.equal(p.markers[0].notes,'Keep this private');
+engine.restore({...fixture,version:3});assert.equal(engine.capture().version,4);assert.equal(engine.capture().markers.length,0);
+console.log('PASS: editable marker defaults and notes, undo/redo, save/restore, room anchors, lock permissions, explicit visibility changes, marker relocation, retained notes through room deletion and blank map, v3 migration.');
