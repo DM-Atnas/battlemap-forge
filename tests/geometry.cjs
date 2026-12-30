@@ -7,3 +7,16 @@ const rooms=[r('ring',17,17,1,1,1),r('circle',9,9,27,5,2),r('cross',13,13,9,26,3
 const auto=G.plan(rooms,[],'auto',2,40,40);assert.equal(auto.links.length,2);assert(G.connected(auto.floor));assert(!auto.floor.has('9,9'),'ring center stays hollow');
 const manual=G.plan(rooms,[{from:1,to:2,width:2}],'manual',2,40,40);assert.equal(manual.links.length,1);assert(!G.connected(manual.floor));assert(G.connected(G.plan(rooms,[{from:1,to:2,width:2},{from:2,to:3,width:2}],'manual',2,40,40).floor));
 console.log('PASS: all 16 shape masks at four rotations, valid anchors, ring and cross true union with holes, automatic and manual corridor connectivity.');
+// Explicit secrets reserve their own corridor tiles from automatic routing.
+// The public room masks remain intact even where the secret route touches them.
+const sample=[r('rectangle',5,5,3,3,1),r('rectangle',5,5,18,3,2),r('rectangle',5,5,18,18,3)];
+const hiddenLink={from:1,to:2,width:1,horizontal:true,secret:true,override:true};
+const planned=G.plan(sample,[hiddenLink],'auto',3,40,40);
+const secret=planned.routes.find(r=>r.secret),normal=planned.routes.filter(r=>!r.secret);
+assert(secret.hidden.size>0);assert.equal(secret.width,1);assert.equal(secret.entries.length,2);assert.equal(normal.length,1);assert.equal(normal[0].width,3);
+assert(!planned.publicFloor.has('10,3'));assert(planned.floor.has('10,3'));assert(!planned.floor.has('10,4'),'secret passage is exactly one tile wide');
+assert(G.connected(planned.floor));assert(!G.connected(planned.publicFloor),'public rooms separated by the hidden wall remain disconnected in the visible map');
+for(const k of secret.hidden)assert(!planned.publicCorridors.has(k),'automatic corridor may not expose concealed tiles');
+const override=G.plan(sample,[{...hiddenLink,secret:false}],'auto',3,40,40);
+assert.equal(override.routes.filter(r=>r.manual).length,1);assert.equal(override.routes.filter(r=>!r.manual).length,1);assert(override.publicFloor.has('10,3'));assert(!override.publicFloor.has('10,4'));
+console.log('PASS: one-tile secret hallway, independent three-tile automatic corridor, no auto duplicate, two concealed thresholds, normal custom width override.');

@@ -15,7 +15,7 @@ click('undo');assert.notEqual(engine.capture().rooms[0].name,'Test room');click(
 nodes.mapWidth.value='70';nodes.mapHeight.value='55';click('resizeMap');p=engine.capture();assert.equal(p.mapWidth,70);assert.equal(p.mapHeight,55);
 engine.restore(p);assert.equal(engine.capture().rooms[0].name,'Test room');assert(engine.capture().rooms[0].trap?.name);
 assert.throws(()=>engine.restore({...p,mapWidth:0.5}),/Invalid map dimensions/);assert.throws(()=>engine.restore({...p,rooms:[{...p.rooms[0],x:10000}]}),/Invalid room geometry/);
-const old=JSON.parse(JSON.stringify(p));old.version=2;old.rooms.forEach(r=>{delete r.shape;delete r.rotation;delete r.group});engine.restore(old);p=engine.capture();assert(p.rooms.every(r=>r.shape==='rectangle'));assert.equal(p.version,4);assert.equal(p.rooms[0].name,'Test room');
+const old=JSON.parse(JSON.stringify(p));old.version=2;old.rooms.forEach(r=>{delete r.shape;delete r.rotation;delete r.group});engine.restore(old);p=engine.capture();assert(p.rooms.every(r=>r.shape==='rectangle'));assert.equal(p.version,5);assert.equal(p.rooms[0].name,'Test room');
 function r(id,x,y,w,h,shape='rectangle'){return {id,x,y,w,h,shape,rotation:0,group:null,name:'Room '+id,purpose:'Ordinary',notes:'test note',trap:null,lockLayout:false,lockAll:false}}
 const a=r(1,10,10,17,17,'ring'),b=r(2,10,10,17,17,'cross'),c=r(3,32,32,6,6);
 const fixture={...p,rooms:[a,b,c],stairsDown:1,stairsUp:2,manual:[],corridorMode:'manual'};
@@ -52,5 +52,15 @@ click('undo');p=engine.capture();assert(!p.markers[0].unplaced);assert.equal(p.m
 click('markerMode');nodes.markerDirectory.onclick({target:{closest:()=>({dataset:{marker:'1'}})}});click('moveMarker');listeners['map:pointerdown'](point(24.1,9.5));p=engine.capture();assert.equal(p.markers[0].roomId,2);
 click('undo');assert.equal(engine.capture().markers[0].roomId,1);click('redo');assert.equal(engine.capture().markers[0].roomId,2);
 click('blankMap');p=engine.capture();assert.equal(p.rooms.length,0);assert.equal(p.markers.length,1);assert(p.markers[0].unplaced);assert.equal(p.markers[0].notes,'Keep this private');
-engine.restore({...fixture,version:3});assert.equal(engine.capture().version,4);assert.equal(engine.capture().markers.length,0);
+engine.restore({...fixture,version:3});assert.equal(engine.capture().version,5);assert.equal(engine.capture().markers.length,0);
 console.log('PASS: editable marker defaults and notes, undo/redo, save/restore, room anchors, lock permissions, explicit visibility changes, marker relocation, retained notes through room deletion and blank map, v3 migration.');
+// Each link has independent width and visibility, and can be updated in place.
+engine.restore({...fixture,version:5,rooms:[r(1,3,3,5,5),r(2,18,3,5,5),r(3,18,18,5,5)],stairsDown:1,stairsUp:3,manual:[],corridorMode:'auto',corridorWidth:3,markers:[],markerSequence:0});
+nodes.linkFrom.value='1';nodes.linkTo.value='2';nodes.linkWidth.value='1';nodes.linkType.value='secret';nodes.linkBend.value='horizontal';click('addLink');p=engine.capture();
+assert.equal(p.corridorWidth,3);assert.equal(p.manual.length,1);assert.equal(p.manual[0].width,1);assert.equal(p.manual[0].secret,true);assert.equal(p.manual[0].override,true);
+let plan=G.plan(p.rooms,p.manual,p.corridorMode,p.corridorWidth,p.mapWidth,p.mapHeight);assert(plan.floor.has('10,3'));assert(!plan.publicFloor.has('10,3'));assert.equal(plan.routes.find(r=>r.secret).entries.length,2);assert(plan.routes.filter(r=>!r.secret).every(r=>r.width===3));
+click('undo');assert.equal(engine.capture().manual.length,0);click('redo');assert.equal(engine.capture().manual[0].secret,true);
+p=engine.capture();engine.restore(p);assert.equal(engine.capture().manual[0].width,1);nodes.linkFrom.value='1';nodes.linkTo.value='2';nodes.linkWidth.value='2';nodes.linkType.value='secret';nodes.linkBend.value='horizontal';click('addLink');assert.equal(engine.capture().manual.length,1);assert.equal(engine.capture().manual[0].width,2);assert.equal(engine.capture().corridorWidth,3);
+click('undo');assert.equal(engine.capture().manual[0].width,1);
+const v4={...engine.capture(),version:4,manual:[{from:1,to:2,width:2,horizontal:true}]};engine.restore(v4);p=engine.capture();assert.equal(p.version,5);assert.equal(p.manual[0].secret,false);assert.equal(p.manual[0].override,false);
+console.log('PASS: independent per-hallway settings, secret routes, link upsert, undo/redo, save/restore, v4 legacy custom links preserved.');
