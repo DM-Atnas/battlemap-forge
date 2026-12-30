@@ -7,7 +7,7 @@ An independently hosted, private-data dungeon preparation tool. The campaign wor
 - The standalone editor can generate and export maps without a login. It never accesses cloud campaign data.
 - The cloud workspace preserves room geometry, notes, traps, stairs, and readiness. Local JSON backups remain important.
 - Existing V4 map JSON can be imported through the editor. Campaign backup export is available; automated campaign backup restore is not implemented yet.
-- Development map workshop: 16 grid-based shapes, merge/unmerge, adjustable proportions, precise position, duplicates, manual and automatic corridors, zoom and undo/redo. It imports the earlier version 2 project format. Smart markers, library and treasure interfaces and GM overlay remain roadmap features.
+- Map Workshop: 16 grid-based shapes, merge/unmerge, adjustable proportions, precise position, duplicates, manual and automatic corridors, zoom and undo/redo. It imports the earlier version 2 project format. Old room geometry and notes are retained; automatic corridors are recalculated. A standalone synthetic-data playground is available at preview/workshop/. Smart markers, library and treasure interfaces and GM overlay remain roadmap features.
 
 See [roadmap](docs/ROADMAP.md) and [security](docs/SECURITY.md). Backend foundation SQL is in [database](database/001-foundation.sql).
 

@@ -70,7 +70,7 @@ function setSelection(id,extend=false){
 function stairRepair(){const ids=new Set(rooms.map(r=>r.id));if(!ids.has(stairsDown))stairsDown=rooms[0]?.id||null;if(!ids.has(stairsUp))stairsUp=rooms.at(-1)?.id||null}
 function generate(keep){
  layout=$('layout').value;theme=$('theme').value;shapeMix=$('shapeMix').value;
- const n=clamp(Math.floor(+$('count').value||12),3,100);
+ const n=clamp(Math.floor(+$('count').value||12),1,100);
  seed=hash($('seed').value||String(Date.now()));const r=rng(seed);
  // If any component is locked, preserve the entire merged layout, including notes and stairs.
  const preserveIds=new Set(keep?rooms.filter(locked).flatMap(groupOf).map(o=>o.id):[]);
