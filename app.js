@@ -71,7 +71,7 @@ async function openFloor(id){
  const f=data[0];activeFloor=f;editor=null;conflict=false;currentReady=clone(f.readiness||{});savedReady=JSON.stringify(currentReady);savedProject=JSON.stringify(f.project||{});lastProject=savedProject;dirtyAt=Date.now();
  $('floor-title').textContent='Floor '+f.floor_number+' — '+f.name;renderReady();$('empty-floor').hidden=true;$('floor-workspace').hidden=false;status('Loading map…');
  frame.hidden=false;
- await new Promise((resolve,reject)=>{frame.onload=()=>{try{const e=frame.contentWindow.forgeEditor;if(!e)throw Error('Map editor failed to start.');if(f.project?.version)e.restore(f.project);editor=e;lastProject=JSON.stringify(editor.capture());if(f.project?.version){savedProject=lastProject;status('Cloud save up to date','saved')}else{status('New map — saving initial layout');dirtyAt=Date.now()}resolve()}catch(err){reject(err)}};frame.src='editor.html?v=4';});
+ await new Promise((resolve,reject)=>{frame.onload=()=>{try{const e=frame.contentWindow.forgeEditor;if(!e)throw Error('Map editor failed to start.');if(f.project?.version)e.restore(f.project);editor=e;lastProject=JSON.stringify(editor.capture());if(f.project?.version){savedProject=lastProject;status('Cloud save up to date','saved')}else{status('New map — saving initial layout');dirtyAt=Date.now()}resolve()}catch(err){reject(err)}};frame.src='editor.html?v=4.1';});
  renderFloors();
 }
 async function saveFloor(force=false){

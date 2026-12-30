@@ -157,7 +157,7 @@ function nextMarkerId(){return ++markerSequence}
 function markerTemplate(){const key=$('markerPreset').value;return key.startsWith('custom:')?customPresets.find(row=>'custom:'+row.id===key)?.template:M.defaults(Object.hasOwn(M.presets,key)?key:'maintenance')}
 function refreshPresetOptions(){
  const old=$('markerPreset').value;
- $('markerPreset').innerHTML='<optgroup label="Built-in markers">'+Object.entries(M.presets).map(([key,data])=>'<option value="'+key+'">'+escapeHtml(data.label)+'</option>').join('')+'</optgroup>'+(customPresets.length?'<optgroup label="Your saved presets">'+customPresets.map(r=>'<option value="custom:'+escapeHtml(String(r.id))+'">'+escapeHtml(r.name)+'</option>').join('')+'</optgroup>':'');
+ $('markerPreset').innerHTML='<optgroup label="Built-in markers">'+Object.entries(M.presets).map(([key,data])=>'<option value="'+key+'">'+escapeHtml('['+data.code+'] '+data.label)+'</option>').join('')+'</optgroup>'+(customPresets.length?'<optgroup label="Your saved presets">'+customPresets.map(r=>'<option value="custom:'+escapeHtml(String(r.id))+'">'+escapeHtml('['+M.presets[r.template.type].code+'] '+r.name)+'</option>').join('')+'</optgroup>':'');
  $('markerPreset').value=old&&(Object.hasOwn(M.presets,old)||customPresets.some(r=>'custom:'+r.id===old))?old:'maintenance';
  updatePresetHint();
 }
