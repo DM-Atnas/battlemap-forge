@@ -33,7 +33,7 @@ const cache=new WeakMap();
 function getPoints(geo,room,kind){
  let c=cache.get(geo);if(!c){c=new Map();cache.set(geo,c)}
  const id=(room?.id??'floor')+':'+kind;if(c.has(id))return c.get(id);
- const mask=room?geo.masks.get(room.id):geo.floor,group=room?geo.groups.find(g=>g.rooms.some(r=>r.id===room.id))?.mask:geo.floor,out=[];
+ const mask=room?geo.masks.get(room.id):kind==='solid'?(geo.publicFloor||geo.floor):geo.floor,group=room?geo.groups.find(g=>g.rooms.some(r=>r.id===room.id))?.mask:geo.floor,out=[];
  if(mask)for(const k of mask){
   const [x,y]=G.read(k);
   if(kind==='tile'){out.push({x:x+.5,y:y+.5,cellX:x,cellY:y,side:null,axis:null});continue}
@@ -41,7 +41,7 @@ function getPoints(geo,room,kind){
    const next=G.key(x+dx,y+dy);
    // Secret entrances require a genuine solid boundary. Public doors can also
    // sit at a room-to-corridor threshold, never on a merged internal wall.
-   if(kind==='solid'?!geo.floor.has(next):!group?.has(next))out.push({x:x+ox,y:y+oy,cellX:x,cellY:y,side,axis});
+   if(kind==='solid'?!(geo.publicFloor||geo.floor).has(next):!group?.has(next))out.push({x:x+ox,y:y+oy,cellX:x,cellY:y,side,axis});
   }
  }
  c.set(id,out);return out;

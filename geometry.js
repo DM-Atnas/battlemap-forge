@@ -78,20 +78,81 @@ function corridor(p,q,width,W,H,horizontal=true){
  for(const [x,y] of line(p,q,horizontal))for(let dx=lo;dx<=hi;dx++)for(let dy=lo;dy<=hi;dy++)if(x+dx>=0&&x+dx<W&&y+dy>=0&&y+dy<H)out.add(key(x+dx,y+dy));
  return out;
 }
+/* Find an automatic connection that does not expose a hidden hallway.
+   Try the two usual L bends first, then a grid search with the same width. */
+function routeAvoiding(p,q,width,W,H,avoid){
+ const clear=mask=>[...mask].every(k=>!avoid.has(k));
+ for(const horizontal of [true,false]){const mask=corridor(p,q,width,W,H,horizontal);if(clear(mask))return {mask,horizontal}}
+ const lo=-Math.floor((width-1)/2),hi=lo+width-1,legal=new Map();
+ function fits(x,y){if(x<0||y<0||x>=W||y>=H)return false;const k=key(x,y);if(legal.has(k))return legal.get(k);let ok=true;for(let dx=lo;dx<=hi&&ok;dx++)for(let dy=lo;dy<=hi;dy++)if(avoid.has(key(x+dx,y+dy))){ok=false;break}legal.set(k,ok);return ok}
+ if(!fits(...p)||!fits(...q))return null;
+ const a=key(...p),b=key(...q),queue=[a],prev=new Map([[a,null]]);
+ for(let i=0;i<queue.length;i++){const k=queue[i];if(k===b)break;for(const [x,y] of neighbors(...read(k))){const n=key(x,y);if(!prev.has(n)&&fits(x,y)){prev.set(n,k);queue.push(n)}}}
+ if(!prev.has(b))return null;
+ const mask=new Set();for(let k=b;k!==null;k=prev.get(k)){const [x,y]=read(k);for(let dx=lo;dx<=hi;dx++)for(let dy=lo;dy<=hi;dy++)if(x+dx>=0&&x+dx<W&&y+dy>=0&&y+dy<H)mask.add(key(x+dx,y+dy))}
+ return {mask,horizontal:true,detour:true}
+}
+// Only the first and last center-line crossings are doorways. A concealed
+// hall beside a different room must not open that entire shared wall.
+function entryEdges(route,publicFloor){
+ const path=line(route.p,route.q,route.horizontal),transitions=[];
+ const hidden=route.hidden;
+ for(let i=1;i<path.length;i++){
+  const a=path[i-1],b=path[i],ak=key(...a),bk=key(...b);
+  if(publicFloor.has(ak)&&hidden.has(bk))transitions.push({outside:a,inside:b,enter:true});
+  else if(hidden.has(ak)&&publicFloor.has(bk))transitions.push({outside:b,inside:a,enter:false})
+ }
+ const first=transitions.find(t=>t.enter),last=[...transitions].reverse().find(t=>!t.enter),out=new Map();
+ const lo=-Math.floor((route.width-1)/2),hi=lo+route.width-1;
+ for(const t of [first,last].filter(Boolean)){
+  const dx=t.outside[0]-t.inside[0],dy=t.outside[1]-t.inside[1];
+  for(let d=lo;d<=hi;d++){const x=t.inside[0]+(dy?d:0),y=t.inside[1]+(dx?d:0),nx=x+dx,ny=y+dy;
+   if(hidden.has(key(x,y))&&publicFloor.has(key(nx,ny)))out.set(key(x,y)+'|'+key(nx,ny),{x,y,nx,ny})}
+ }
+ return [...out.values()]
+}
 function plan(rooms,manual,mode,width,W,H){
  const masks=new Map(rooms.map(r=>[r.id,cells(r)]));
  const groups=groupRooms(rooms).map(rs=>({rooms:rs,mask:union(rs.map(r=>masks.get(r.id)))}));
- const edges=groups.map(g=>boundary(g.mask));
- const links=[],corridors=new Set();const merge=s=>{for(const k of s)corridors.add(k)};
+ const edges=groups.map(g=>boundary(g.mask)),roomMask=union(groups.map(g=>g.mask)),groupsByRoom=new Map();
+ groups.forEach((g,i)=>g.rooms.forEach(r=>groupsByRoom.set(r.id,i)));
+ const links=[],routes=[],publicCorridors=new Set(),secretCorridors=new Set(),warnings=[];
+ const add=(route)=>{routes.push(route);const target=route.secret?secretCorridors:publicCorridors;for(const k of route.mask)target.add(k)};
+ const custom=[];
+ // Manual links are computed before automatic ones, so secret cells can be
+ // reserved from public routing. Legacy manual links retain old behavior.
+ for(const m of manual){if(!masks.has(m.from)||!masks.has(m.to))continue;const {p,q}=closest(boundary(masks.get(m.from)),boundary(masks.get(m.to)));const w=m.width||width,route={from:m.from,to:m.to,width:w,horizontal:m.horizontal!==false,secret:m.secret===true,manual:true,override:m.override===true||m.secret===true,p,q,mask:corridor(p,q,w,W,H,m.horizontal!==false)};custom.push(route);for(const k of route.mask)(route.secret?secretCorridors:publicCorridors).add(k)}
+ const secretReserved=new Set([...secretCorridors].filter(k=>!roomMask.has(k)&&!publicCorridors.has(k)));
+ // Treat explicitly customized links as pre-connected: never draw an extra
+ // automatic public hallway over the same connection. Old custom links were
+ // additive and stay so until edited.
+ const parent=groups.map((_,i)=>i);
+ const find=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i]}return i};
+ for(const m of custom)if(m.override){const a=groupsByRoom.get(m.from),b=groupsByRoom.get(m.to);parent[find(a)]=find(b)}
  if(mode==='auto'&&groups.length>1){
-  // Prim's spanning tree, caching distance pairs to keep large maps responsive.
-  const connected=new Set([0]),best=Array(groups.length).fill(null);
-  const update=i=>{for(let j=0;j<groups.length;j++)if(!connected.has(j)){const c=closest(edges[i],edges[j]);if(!best[j]||c.d<best[j].d)best[j]={...c,i,j}}};
-  update(0);
-  while(connected.size<groups.length){let c=null;for(let j=0;j<groups.length;j++)if(!connected.has(j)&&best[j]&&(!c||best[j].d<c.d))c=best[j];if(!c)break;connected.add(c.j);merge(corridor(c.p,c.q,width,W,H));links.push({from:groups[c.i].rooms[0].id,to:groups[c.j].rooms[0].id});update(c.j)}
+  const visited=new Set(),best=Array(groups.length).fill(null);
+  const update=i=>{for(let j=0;j<groups.length;j++)if(!visited.has(j)){const c=closest(edges[i],edges[j]);if(!best[j]||c.d<best[j].d)best[j]={...c,i,j}}};
+  function visitComponent(i){const root=find(i),added=[];for(let j=0;j<groups.length;j++)if(!visited.has(j)&&find(j)===root){visited.add(j);added.push(j)}for(const x of added)update(x)}
+  visitComponent(0);
+  while(visited.size<groups.length){let c=null;for(let j=0;j<groups.length;j++)if(!visited.has(j)&&best[j]&&(!c||best[j].d<c.d))c=best[j];if(!c)break;
+   const from=groups[c.i].rooms[0].id,to=groups[c.j].rooms[0].id,route=secretReserved.size?routeAvoiding(c.p,c.q,width,W,H,secretReserved):{mask:corridor(c.p,c.q,width,W,H),horizontal:true};
+   if(route){add({from,to,width,secret:false,manual:false,p:c.p,q:c.q,...route});links.push({from,to})}
+   else warnings.push('Automatic corridor '+from+'–'+to+' could not avoid a secret passage. Adjust the rooms or use custom links.');
+   visitComponent(c.j)
+  }
  }
- for(const m of manual){if(!masks.has(m.from)||!masks.has(m.to))continue;const {p,q}=closest(boundary(masks.get(m.from)),boundary(masks.get(m.to)));merge(corridor(p,q,m.width||width,W,H,m.horizontal!==false));links.push(m)}
- return {masks,groups,corridors,links,floor:union([corridors,...groups.map(g=>g.mask)])};
+ for(const route of custom){routes.push(route);links.push(manual.find(m=>m.from===route.from&&m.to===route.to)||route)}
+ const publicFloor=union([roomMask,publicCorridors]),secretOnly=new Set([...secretCorridors].filter(k=>!publicFloor.has(k)));
+ for(const route of custom.filter(r=>r.secret)){
+  route.hidden=new Set([...route.mask].filter(k=>!publicFloor.has(k)));route.entries=entryEdges(route,publicFloor);
+  const shared=[...route.mask].some(k=>!roomMask.has(k)&&publicFloor.has(k));
+  if(!route.hidden.size)route.warning='No concealed floor tiles. Separate the rooms or change the route.';
+  else if(!route.entries.length)route.warning='No distinct concealed doorway on this route. Choose another bend or reposition the rooms.';
+  else if(shared)route.warning='Part of this passage overlaps a visible corridor. Only concealed tiles will be hidden.';
+  else if(groups.some((g,i)=>i!==groupsByRoom.get(route.from)&&i!==groupsByRoom.get(route.to)&&[...route.mask].some(k=>g.mask.has(k))))route.warning='This passage crosses another room. Only tiles outside visible rooms will be hidden.';
+ }
+ const corridors=union([publicCorridors,secretCorridors]),floor=union([publicFloor,secretCorridors]);
+ return {masks,groups,corridors,publicCorridors,secretCorridors,secretOnly,publicFloor,links,routes,floor,warnings};
 }
 const api={shapes,key,read,cells,union,bounds,groupRooms,neighbors,connected,touching,anchor,boundary,closest,corridor,plan};
 if(typeof module!=='undefined')module.exports=api;else root.ForgeGeometry=api;
