@@ -1,8 +1,9 @@
 (()=>{
 'use strict';
-const $=id=>document.getElementById(id),G=window.ForgeGeometry,cv=$('map');
+const $=id=>document.getElementById(id),G=window.ForgeGeometry,M=window.ForgeMarkers,cv=$('map');
 let ctx=cv.getContext('2d'),rooms=[],selected=null,multi=new Set(),seed=1,drag=null,stairsDown=1,stairsUp=12,layout='dungeon',theme='crypt',W=40,H=40;
 let shapeMix='classic',corridorMode='auto',corridorWidth=2,manual=[],zoom=0,history=[],future=[],editStamp='',editAt=0,cache=null,exporting=false;
+let markers=[],markerSequence=0,selectedMarker=null,mode='rooms',placementAction=null,customPresets=[],libraryLoading=false,librarySaving=false;
 const pxValue=()=>20,clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),copy=x=>JSON.parse(JSON.stringify(x));
 function hash(s){let h=2166136261;for(let c of String(s)){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
 function rng(s){let a=s>>>0;return()=>{a+=0x6D2B79F5;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}}
@@ -62,7 +63,7 @@ function syncHistory(){$('undo').disabled=!history.length;$('redo').disabled=!fu
 function undo(){if(!history.length||drag)return;future.push(capture());applyProject(history.pop(),false);editStamp='';syncHistory()}
 function redo(){if(!future.length||drag)return;history.push(capture());applyProject(future.pop(),false);editStamp='';syncHistory()}
 function setSelection(id,extend=false){
- const r=rooms.find(o=>o.id===id);
+ mode='rooms';placementAction=null;const r=rooms.find(o=>o.id===id);
  if(!extend)multi.clear();
  if(r){if(extend&&multi.has(id)){for(const o of groupOf(r))multi.delete(o.id);selected=rooms.find(o=>multi.has(o.id))||null}else{for(const o of groupOf(r))multi.add(o.id);selected=r}}else if(!extend)selected=null;
  sync();
@@ -74,7 +75,7 @@ function generate(keep){
  seed=hash($('seed').value||String(Date.now()));const r=rng(seed);
  // If any component is locked, preserve the entire merged layout, including notes and stairs.
  const preserveIds=new Set(keep?rooms.filter(locked).flatMap(groupOf).map(o=>o.id):[]);
- const next=rooms.filter(o=>preserveIds.has(o.id)).map(copy),used=new Set(next.map(o=>o.id));
+ detachMarkers(preserveIds);const next=rooms.filter(o=>preserveIds.has(o.id)).map(copy),used=new Set(next.map(o=>o.id));
  const randomShapes=['rectangle','rectangle','rectangle','square','circle','ellipse','hexagon','octagon','l','t','cross','cavern','diamond'];
  for(let i=1;i<=n;i++){
   if(used.has(i))continue;
@@ -120,19 +121,156 @@ function draw(dm=true,grid=true,editing=true){
   if(roomMask.has(k)&&accents[theme]&&t()>.91){ctx.fillStyle=accents[theme];ctx.globalAlpha=.42;ctx.beginPath();ctx.arc(a+p*.5,b+p*.5,p*(.12+t()*.18),0,Math.PI*2);ctx.fill();ctx.globalAlpha=1}}
  outline(geo.floor,'#161b1e',6);outline(geo.floor,'#a4a197',1);
  if(grid){ctx.strokeStyle='#f1f0db25';ctx.lineWidth=.5;ctx.beginPath();for(let x=0;x<=W;x++){ctx.moveTo(x*p,0);ctx.lineTo(x*p,H*p)}for(let y=0;y<=H;y++){ctx.moveTo(0,y*p);ctx.lineTo(W*p,y*p)}ctx.stroke()}
- const used=new Set();
- for(const [id,symbol,color] of [[stairsDown,'↓','#386c88'],[stairsUp,'↑','#80643b']]){
-  const o=rooms.find(r=>r.id===id);if(o){const a=G.anchor(o,used);used.add(G.key(...a));stairs(a,symbol,color)}}
- if(dm){
-  for(const o of rooms){const a=G.anchor(o,used);used.add(G.key(...a));const x=(a[0]+.5)*p,y=(a[1]+.5)*p;ctx.fillStyle='#10151dbb';ctx.fillRect(x-9,y-8,18,16);ctx.font='bold 11px system-ui';ctx.fillStyle='#f9f3df';ctx.textAlign='center';ctx.fillText(String(o.id),x,y+4);ctx.textAlign='left';
-   if(o.trap){const t=G.anchor(o,used);used.add(G.key(...t));ctx.fillStyle='#a44747';ctx.fillRect(t[0]*p+2,t[1]*p+2,p-4,p-4);ctx.fillStyle='#fff';ctx.font='bold 12px system-ui';ctx.fillText('T',t[0]*p+6,t[1]*p+14)}
-  }
- }
- if(editing){for(const g of geo.groups){if(g.rooms.some(locked))outline(g.mask,'#e3b962',2);if(g.rooms.some(o=>multi.has(o.id)))outline(g.mask,'#8ce3e4',2.5)}
+ drawPublicStairs();
+ drawPublicMarkers(geo);
+ if(dm){drawRoomAnnotations(geo);drawPrivateMarkers(geo,editing)}
+ if(editing&&mode==='rooms'){for(const g of geo.groups){if(g.rooms.some(locked))outline(g.mask,'#e3b962',2);if(g.rooms.some(o=>multi.has(o.id)))outline(g.mask,'#8ce3e4',2.5)}
   if(selected&&!selected.group&&!locked(selected)){const x=(selected.x+selected.w)*p,y=(selected.y+selected.h)*p;ctx.fillStyle='#8ce3e4';ctx.fillRect(x-8,y-8,10,10)}
  }
 }
+function stairAnchors(){
+ const used=new Set(),result=[];
+ for(const [id,symbol,color] of [[stairsDown,'↓','#386c88'],[stairsUp,'↑','#80643b']]){
+  const o=rooms.find(r=>r.id===id);if(o){const a=G.anchor(o,used);used.add(G.key(...a));result.push({a,symbol,color})}}
+ return {used,result}
+}
+function drawPublicStairs(){for(const {a,symbol,color} of stairAnchors().result)stairs(a,symbol,color)}
+function drawRoomAnnotations(geo){
+ const p=pxValue(),{used}=stairAnchors();
+ for(const m of markers){const at=markerPosition(m,geo);if(at&&m.visibility!=='notes')used.add(G.key(at.cellX,at.cellY))}
+ for(const o of rooms){const a=G.anchor(o,used);used.add(G.key(...a));const x=(a[0]+.5)*p,y=(a[1]+.5)*p;ctx.fillStyle='#10151dbb';ctx.fillRect(x-9,y-8,18,16);ctx.font='bold 11px system-ui';ctx.fillStyle='#f9f3df';ctx.textAlign='center';ctx.fillText(String(o.id),x,y+4);ctx.textAlign='left';
+   if(o.trap){const t=G.anchor(o,used);used.add(G.key(...t));ctx.fillStyle='#a44747';ctx.fillRect(t[0]*p+2,t[1]*p+2,p-4,p-4);ctx.fillStyle='#fff';ctx.font='bold 12px system-ui';ctx.fillText('T',t[0]*p+6,t[1]*p+14)}
+  }
+}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+// Marker editing is deliberately a separate tool mode, so placing a secret
+// never accidentally drags or resizes the room below it.
+function markerById(id){return markers.find(m=>m.id===id)||null}
+function markerLocked(m){return !!rooms.find(r=>r.id===m?.roomId)?.lockAll}
+function markerPosition(m,geo=geometry()){return M.locate(m,rooms,geo)}
+function detachMarkers(keepIds){
+ const geo=geometry();
+ for(const m of markers){if(m.unplaced||keepIds.has(m.roomId))continue;const at=markerPosition(m,geo);if(at){m.x=at.x;m.y=at.y}m.roomId=null;m.u=m.v=0;m.side=null;m.unplaced=true}
+}
+function detachedRoomMarkers(id){const geo=geometry();for(const m of markers.filter(m=>m.roomId===id)){const at=markerPosition(m,geo);if(at){m.x=at.x;m.y=at.y}m.roomId=null;m.u=m.v=0;m.side=null;m.unplaced=true}}
+function nextMarkerId(){return ++markerSequence}
+function markerTemplate(){const key=$('markerPreset').value;return key.startsWith('custom:')?customPresets.find(row=>'custom:'+row.id===key)?.template:M.defaults(Object.hasOwn(M.presets,key)?key:'maintenance')}
+function refreshPresetOptions(){
+ const old=$('markerPreset').value;
+ $('markerPreset').innerHTML='<optgroup label="Built-in markers">'+Object.entries(M.presets).map(([key,data])=>'<option value="'+key+'">'+escapeHtml(data.label)+'</option>').join('')+'</optgroup>'+(customPresets.length?'<optgroup label="Your saved presets">'+customPresets.map(r=>'<option value="custom:'+escapeHtml(String(r.id))+'">'+escapeHtml(r.name)+'</option>').join('')+'</optgroup>':'');
+ $('markerPreset').value=old&&(Object.hasOwn(M.presets,old)||customPresets.some(r=>'custom:'+r.id===old))?old:'maintenance';
+ updatePresetHint();
+}
+function updatePresetHint(){const t=markerTemplate();if(!t)return;const p=M.presets[t.type];$('presetHint').textContent=(p.wall?'Click near a wall or doorway to snap into place.':'Click a floor square to place this marker.')+' Default: '+M.visibility[t.visibility]+'.'}
+function libraryBridge(){try{return window.parent!==window?window.parent?.forgeMarkerLibrary:null}catch{return null}}
+async function loadMarkerLibrary(){
+ const api=libraryBridge();if(!api){$('libraryStatus').textContent='Demo presets are available for this session; cloud presets are saved from your DM workspace.';return}
+ if(libraryLoading)return;libraryLoading=true;$('saveMarkerPreset').disabled=true;
+ $('libraryStatus').textContent='Loading your reusable presets…';
+ try{const result=await api.list();customPresets=result.map(row=>{try{return {id:String(row.id),name:String(row.name),template:M.template(row.template)}}catch{return null}}).filter(Boolean);refreshPresetOptions();$('libraryStatus').textContent=customPresets.length?customPresets.length+' reusable preset'+(customPresets.length===1?'':'s')+' saved to your library.':''}
+ catch(err){$('libraryStatus').textContent='Could not load saved presets: '+err.message}
+ finally{libraryLoading=false;$('saveMarkerPreset').disabled=librarySaving}
+}
+function switchMode(next){mode=next;placementAction=null;if(next==='markers')loadMarkerLibrary();sync()}
+function selectMarker(id){selectedMarker=markerById(id);mode='markers';placementAction=null;sync()}
+function syncMarkerControls(geo){
+ const isMarkers=mode==='markers',isPlayer=mode==='player';
+ for(const [id,active] of [['roomMode',mode==='rooms'],['markerMode',isMarkers],['playerMode',isPlayer]]){$(id).className='mode'+(active?' active':'');$(id).setAttribute?.('aria-pressed',String(active))}
+ $('markerPanel').hidden=!isMarkers;$('roomPanel').hidden=mode!=='rooms';$('directoryPanel').hidden=mode!=='rooms';
+ document.body?.classList.toggle('marker-mode',isMarkers);document.body?.classList.toggle('player-mode',isPlayer);
+ const unplaced=markers.filter(m=>!markerPosition(m,geo)).length;$('markerCount').textContent=markers.length+' marker'+(markers.length===1?'':'s')+(unplaced?' · '+unplaced+' need placement':'');
+ $('placementBar').hidden=!placementAction;
+ if(placementAction){const t=placementAction.kind==='move'?selectedMarker:placementAction.template;$('placementHint').textContent=(placementAction.kind==='move'?'Move '+M.label(selectedMarker.id)+': ':'Place '+t.label+': ')+(M.presets[t.type].wall?'click a wall edge.':'click a walkable square.')}
+ $('placeMarker').disabled=markers.length>=1000||!geo.floor.size;
+ $('markerSummary').textContent=markers.length+' total';
+ $('markerDirectory').innerHTML=markers.length?markers.map(m=>{const p=M.presets[m.type],at=markerPosition(m,geo);return '<button class="roomitem marker-item '+(selectedMarker?.id===m.id?'selected':'')+'" data-marker="'+m.id+'"><span class="marker-code" style="color:'+p.color+'">'+p.code+'</span><span class="marker-desc">'+M.label(m.id)+' · '+escapeHtml(m.label)+'<small>'+escapeHtml(M.visibility[m.visibility])+' · '+(!at?'Needs placement':m.roomId!==null?'Room '+m.roomId:'Corridor')+'</small></span></button>'}).join(''):'<p class="hint">No markers yet. Choose a preset, then click Place on map.</p>';
+ const m=selectedMarker;$('markerEditor').hidden=!m;
+ if(m){
+  const at=markerPosition(m,geo),locked=markerLocked(m);
+  $('markerId').textContent=M.label(m.id);
+  $('markerLocation').textContent=at?(m.roomId!==null?'Room '+m.roomId+' · ':'Corridor · ')+at.x+', '+at.y:'Needs placement';
+  for(const [id,k] of [['markerLabel','label'],['markerVisibility','visibility'],['markerStatus','status'],['markerDestination','destination'],['markerDiscovery','discovery'],['markerNotes','notes']]){$(id).value=m[k];$(id).disabled=locked}
+  $('moveMarker').disabled=locked||!geo.floor.size;$('duplicateMarker').disabled=markers.length>=1000||!geo.floor.size;$('deleteMarker').disabled=locked;$('saveMarkerPreset').disabled=librarySaving||libraryLoading;
+  $('revealExport').disabled=!at||m.visibility==='notes';
+  $('stampInfo').textContent=at?(()=>{const b=M.stampBounds(at,W,H);return 'Stamp: '+b.size+' × '+b.size+' squares; top-left at X '+b.x+', Y '+b.y+' (zero-based). No DM label or notes.'})():'Place this marker on the map before exporting a reveal stamp.';
+ }
+ if(isPlayer){for(const id of ['addRoom','duplicateRoom','merge','unmerge'])$(id).disabled=true}
+ $('addRoomDirectory').disabled=rooms.length>=500;
+}
+$('roomMode').onclick=()=>switchMode('rooms');
+$('markerMode').onclick=()=>switchMode('markers');
+$('playerMode').onclick=()=>switchMode('player');
+$('markerPreset').onchange=()=>{placementAction=null;updatePresetHint();sync()};
+$('markerStatus').innerHTML=M.states.map(s=>'<option>'+s+'</option>').join('');
+$('placeMarker').onclick=()=>{if(markers.length>=1000||!geometry().floor.size)return;mode='markers';selectedMarker=null;const t=markerTemplate();if(!t)return;placementAction={kind:'new',template:copy(t)};sync()};
+$('cancelPlacement').onclick=()=>{placementAction=null;sync()};
+$('markerDirectory').onclick=e=>{const item=e.target.closest('[data-marker]');if(item)selectMarker(+item.dataset.marker)};
+$('moveMarker').onclick=()=>{if(!selectedMarker||markerLocked(selectedMarker))return;placementAction={kind:'move'};sync()};
+$('duplicateMarker').onclick=()=>{if(!selectedMarker||markers.length>=1000)return;placementAction={kind:'new',template:M.template(selectedMarker)};sync()};
+$('deleteMarker').onclick=()=>{if(!selectedMarker||markerLocked(selectedMarker)||!confirmed('Delete marker '+M.label(selectedMarker.id)+' — '+selectedMarker.label+' and its notes? Saved presets are not affected.'))return;checkpoint();markers=markers.filter(m=>m!==selectedMarker);selectedMarker=null;placementAction=null;sync()};
+for(const [id,k] of [['markerLabel','label'],['markerDestination','destination'],['markerDiscovery','discovery'],['markerNotes','notes']])$(id).oninput=e=>{
+ if(!selectedMarker||markerLocked(selectedMarker))return;
+ const v=e.target.value.slice(0,k==='label'?120:k==='destination'?240:k==='discovery'?2000:5000);if(v===selectedMarker[k])return;
+ checkpoint('marker:'+selectedMarker.id+':'+k);selectedMarker[k]=v;
+ if(k==='label'){const old=selectedMarker.label;const row=$('markerDirectory').querySelector?.('[data-marker="'+selectedMarker.id+'"] .marker-desc');if(row?.firstChild)row.firstChild.textContent=M.label(selectedMarker.id)+' · '+old}
+};
+for(const [id,k] of [['markerVisibility','visibility'],['markerStatus','status']])$(id).onchange=e=>{
+ if(!selectedMarker||markerLocked(selectedMarker)||selectedMarker[k]===e.target.value)return;
+ checkpoint();selectedMarker[k]=e.target.value;sync()
+};
+$('saveMarkerPreset').onclick=async()=>{
+ if(!selectedMarker||librarySaving||libraryLoading)return;const t=M.template(selectedMarker),name=(prompt('Name this reusable preset. It keeps the marker defaults, notes, discovery and destination, but not its location.',t.label)||'').trim().slice(0,120);if(!name)return;
+ librarySaving=true;$('saveMarkerPreset').disabled=true;
+ try{const api=libraryBridge();const row=api?await api.create(name,t):{id:'local-'+Date.now()+'-'+customPresets.length,name,template:t};customPresets.push({id:String(row.id),name:row.name,template:M.template(row.template)});refreshPresetOptions();$('markerPreset').value='custom:'+row.id;updatePresetHint();$('libraryStatus').textContent=api?'Preset saved to your private library. Use on any floor.':'Preset saved for this demo session only.'}
+ catch(err){$('libraryStatus').textContent='Preset could not be saved: '+err.message}
+ finally{librarySaving=false;$('saveMarkerPreset').disabled=false}
+};
+function handleMarkerClick(p){
+ const geo=geometry();
+ if(placementAction){
+  const moving=placementAction.kind==='move',t=moving?selectedMarker:placementAction.template;if(!t||moving&&markerLocked(t))return;
+  const at=M.findPlacement(t.type,p,rooms,geo,W,H);
+  if(!at){$('placementHint').textContent=M.presets[t.type].wall?'No valid wall here. Click closer to a solid wall or doorway.':'Choose a walkable floor square.';return}
+  if(markerLocked(at)){$('placementHint').textContent='That room is fully locked. Unlock it before adding or moving a marker there.';return}
+  checkpoint();if(moving)Object.assign(t,at);else{selectedMarker={id:nextMarkerId(),...M.template(t),...at};markers.push(selectedMarker)}
+  placementAction=null;sync();return;
+ }
+ let found=null,d=.95;
+ for(const m of [...markers].reverse()){const at=markerPosition(m,geo);if(!at)continue;const distance=Math.min(Math.hypot(at.x-p.x,at.y-p.y),Math.hypot(at.cellX+.5-p.x,at.cellY+.5-p.y));if(distance<=d){d=distance;found=m}}
+ selectMarker(found?.id)
+}
+function publicGlyph(m,at){
+ const p=pxValue(),x=at.x*p,y=at.y*p,kind=M.presets[m.type];ctx.save();ctx.translate(x,y);
+ if(kind.wall){
+  if(at.axis==='v')ctx.rotate(Math.PI/2);
+  ctx.fillStyle='#bc9b6f';ctx.strokeStyle='#282029';ctx.lineWidth=1.2;ctx.fillRect(-p*.46,-p*.13,p*.92,p*.26);ctx.strokeRect(-p*.46,-p*.13,p*.92,p*.26);
+  ctx.fillStyle='#e9d9b0';ctx.fillRect(p*.18,-p*.045,p*.09,p*.09);
+ }else{
+  ctx.fillStyle='#d3bd91';ctx.strokeStyle='#292c30';ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(0,0,p*.34,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.fillStyle='#212328';ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(kind.code,0,0)
+ }
+ ctx.restore();
+}
+function markedGlyph(m,at,editing=false){
+ const p=pxValue(),kind=M.presets[m.type],cx=(at.cellX+.5)*p,cy=(at.cellY+.5)*p;
+ ctx.save();
+ if(m.visibility==='notes')ctx.globalAlpha=.42;
+ if(kind.wall&&m.visibility!=='public'){
+  ctx.strokeStyle=kind.color;ctx.lineWidth=3;ctx.beginPath();const x=at.x*p,y=at.y*p;
+  ctx.moveTo(x-(at.axis==='h'?p*.45:0),y-(at.axis==='v'?p*.45:0));ctx.lineTo(x+(at.axis==='h'?p*.45:0),y+(at.axis==='v'?p*.45:0));ctx.stroke();
+ }
+ if(m.visibility!=='public'||editing){
+  ctx.fillStyle='#151c25';ctx.strokeStyle=kind.color;ctx.lineWidth=1;ctx.beginPath();ctx.arc(cx,cy,p*.34,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.fillStyle=kind.color;ctx.font='bold 10px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(kind.code,cx,cy)
+ }
+ const tag=M.label(m.id),tx=clamp(cx+13,14,W*p-14),ty=clamp(cy-9,6,H*p-6);
+ ctx.fillStyle='#161d26ef';ctx.fillRect(tx-12,ty-5,24,10);ctx.fillStyle=kind.color;ctx.font='bold 8px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tag,tx,ty);
+ if(editing&&selectedMarker?.id===m.id&&mode==='markers'){ctx.strokeStyle='#93f4ea';ctx.lineWidth=1.6;ctx.beginPath();ctx.arc(cx,cy,p*.47,0,Math.PI*2);ctx.stroke()}
+ ctx.restore()
+}
+function drawPublicMarkers(geo){for(const m of markers){if(m.visibility!=='public')continue;const at=markerPosition(m,geo);if(at)publicGlyph(m,at)}}
+function drawPrivateMarkers(geo,editing=false){for(const m of markers){if(m.visibility==='notes'&&(!editing||mode!=='markers'))continue;const at=markerPosition(m,geo);if(at)markedGlyph(m,at,editing)}}
+
 function options(id,old,none=false){$(id).innerHTML=(none?'<option value="">None</option>':'')+rooms.map(o=>'<option value="'+o.id+'">Room '+o.id+'</option>').join('');$(id).value=old??''}
 function sync(){
  const has=!!selected,grp=groupOf(selected),frozen=grp.some(locked),merged=grp.length>1,chosen=selectedRooms();
@@ -161,20 +299,20 @@ function sync(){
   $('roomName').value=selected.name;$('purpose').value=selected.purpose;$('roomNotes').value=selected.notes;
   $('lockLayout').checked=selected.lockLayout;$('lockAll').checked=selected.lockAll;
  }
- syncTrap();syncHistory();const geo=geometry();$('mapHealth').textContent=!geo.floor.size?'Blank canvas':G.connected(geo.floor)?'✓ Connected floor':'⚠ Disconnected areas';draw(true,$('grid').checked);applyZoom()
+ syncTrap();syncHistory();const geo=geometry();$('mapHealth').textContent=!geo.floor.size?'Blank canvas':G.connected(geo.floor)?'✓ Connected floor':'⚠ Disconnected areas';syncMarkerControls(geo);draw(mode!=='player',$('grid').checked,mode!=='player');applyZoom()
 }
 function applyZoom(){cv.style.width=zoom?Math.round(W*20*zoom)+'px':'100%';$('zoomFit').textContent=zoom?Math.round(zoom*100)+'%':'Fit'}
 function changeZoom(factor){let z=zoom||((cv.getBoundingClientRect?.().width||W*20)/(W*20));zoom=clamp(z*factor,.12,3);applyZoom()}
 $('zoomIn').onclick=()=>changeZoom(1.25);$('zoomOut').onclick=()=>changeZoom(.8);$('zoomFit').onclick=()=>{zoom=0;applyZoom()};
 function pos(e){const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*cv.width/r.width/20,y:(e.clientY-r.top)*cv.height/r.height/20}}
-function setGeometry(q,w,h,shape,rotation,detail=q.detail){
+function setGeometry(q,w,h,shape,rotation,detail=q.detail,rotateAnchors=false){
  if(groupOf(q).some(locked)||q.group)return false;
  w=clamp(Math.round(w)||q.w,3,W-q.x);h=clamp(Math.round(h)||q.h,3,H-q.y);
  if(shape==='circle'||shape==='square')w=h=Math.min(w,h);
  const changed={...q,w,h,shape,rotation,detail},mask=G.cells(changed);
  if(!G.connected(mask)){alert('This shape needs more space to keep its floor connected. Increase its width and height first.');sync();return false}
  if(JSON.stringify(changed)===JSON.stringify(q))return false;
- checkpoint();Object.assign(q,changed);sync();return true;
+ checkpoint();if(rotateAnchors)for(const m of markers.filter(m=>m.roomId===q.id))M.rotate(m);Object.assign(q,changed);sync();return true;
 }
 $('roomShape').innerHTML=Object.entries(G.shapes).map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('');
 $('roomShape').onchange=e=>{if(selected)setGeometry(selected,selected.w,selected.h,e.target.value,0)};
@@ -184,9 +322,9 @@ $('shapeDetail').onchange=e=>{if(selected)setGeometry(selected,selected.w,select
 $('applyPosition').onclick=()=>{if(!selected)return;const group=groupOf(selected);if(group.some(locked))return;const b=G.bounds(group),x=clamp(Math.round(+$('roomX').value),0,W-b.w),y=clamp(Math.round(+$('roomY').value),0,H-b.h);if(x===b.x&&y===b.y)return;checkpoint();for(const r of group){r.x+=x-b.x;r.y+=y-b.y}sync()};
 $('rotateRoom').onclick=()=>{if(!selected||selected.group||groupOf(selected).some(locked))return;
  if(selected.x+selected.h>W||selected.y+selected.w>H){alert('Move the room away from the map edge before rotating.');return}
- setGeometry(selected,selected.h,selected.w,selected.shape,(selected.rotation+90)%360)};
+ setGeometry(selected,selected.h,selected.w,selected.shape,(selected.rotation+90)%360,selected.detail,true)};
 cv.addEventListener('pointerdown',e=>{
- if(e.button!==0||exporting)return;const p=pos(e);
+ if(e.button!==0||exporting)return;const p=pos(e);if(mode==='player')return;if(mode==='markers'){handleMarkerClick(p);return}
  const canResize=selected&&!selected.group&&!locked(selected)&&Math.abs(p.x-selected.x-selected.w)<.6&&Math.abs(p.y-selected.y-selected.h)<.6;
  let o=canResize&&!e.shiftKey?selected:[...rooms].reverse().find(o=>geometry().masks.get(o.id).has(G.key(Math.floor(p.x),Math.floor(p.y))));
  if(e.shiftKey||e.ctrlKey||e.metaKey){setSelection(o?.id,true);return}
@@ -216,10 +354,11 @@ cv.addEventListener('pointerup',()=>finishDrag());cv.addEventListener('pointerca
 function placement(w,h,existing=rooms){for(let y=1;y<=H-h;y+=1)for(let x=1;x<=W-w;x+=1)if(existing.every(o=>!overlap(o,{x,y,w,h},0)))return {x,y};return null}
 $('addRoom').onclick=()=>{if(rooms.length>=500)return;const p=placement(5,5)||placement(3,3);if(!p){alert('No free rectangular space. Increase the map dimensions first.');return}
  const size=rooms.every(o=>!overlap(o,{...p,w:5,h:5},0))&&p.x+5<=W&&p.y+5<=H?5:3;checkpoint();const r=createRoom(nextId(),p.x,p.y,size,size);rooms.push(r);stairRepair();setSelection(r.id)};
+$('addRoomDirectory').onclick=$('addRoom').onclick;
 $('duplicateRoom').onclick=()=>{if(!selected)return;const group=groupOf(selected);if(rooms.length+group.length>500)return;const b=G.bounds(group),p=placement(b.w,b.h);if(!p){alert('Not enough open space to duplicate this room or group.');return}checkpoint();const id=nextId(),groupId=Math.max(id,...rooms.map(r=>r.group||0))+1;const added=group.map((r,i)=>({...copy(r),id:id+i,x:p.x+r.x-b.x,y:p.y+r.y-b.y,group:group.length>1?groupId:null,name:r.name+' (copy)',lockLayout:false,lockAll:false}));rooms.push(...added);setSelection(id)};
 $('merge').onclick=()=>{const chosen=selectedRooms();if(chosen.length<2||chosen.some(locked))return;const mask=G.union(chosen.map(G.cells));if(!G.connected(mask)){alert('Move the selected rooms so their floor squares touch or overlap before merging.');return}checkpoint();const id=Math.max(0,...rooms.map(r=>r.group||0),...rooms.map(r=>r.id))+1;for(const r of chosen)r.group=id;setSelection(selected.id)};
 $('unmerge').onclick=()=>{if(!selected?.group)return;const chosen=groupOf(selected);if(chosen.some(locked))return;checkpoint();for(const r of chosen)r.group=null;setSelection(selected.id)};
-$('removeRoom').onclick=()=>{if(!selected||groupOf(selected).some(locked)||!confirmed('Delete Room '+selected.id+' and its notes and trap, and remove any custom corridor links to it? This may also detach the remaining merged components if the group would become disconnected.'))return;checkpoint();const id=selected.id,g=groupOf(selected);rooms=rooms.filter(r=>r.id!==id);if(g.length===2||g.length>2&&!G.connected(G.union(g.filter(r=>r.id!==id).map(G.cells))))for(const r of g)r.group=null;manual=manual.filter(m=>m.from!==id&&m.to!==id);stairRepair();setSelection(rooms[0]?.id)};
+$('removeRoom').onclick=()=>{if(!selected||groupOf(selected).some(locked)||!confirmed('Delete Room '+selected.id+' and its notes and trap, and remove any custom corridor links to it? Its markers will be retained as unplaced. This may also detach the remaining merged components if the group would become disconnected.'))return;checkpoint();const id=selected.id,g=groupOf(selected);detachedRoomMarkers(id);rooms=rooms.filter(r=>r.id!==id);if(g.length===2||g.length>2&&!G.connected(G.union(g.filter(r=>r.id!==id).map(G.cells))))for(const r of g)r.group=null;manual=manual.filter(m=>m.from!==id&&m.to!==id);stairRepair();setSelection(rooms[0]?.id)};
 $('addLink').onclick=()=>{const a=+$('linkFrom').value,b=+$('linkTo').value;if(manual.length>=1000||!a||!b||a===b||manual.some(m=>m.from===a&&m.to===b||m.from===b&&m.to===a))return;checkpoint();manual.push({from:a,to:b,width:corridorWidth,horizontal:true});sync()};
 $('clearLink').onclick=()=>{const a=+$('linkFrom').value,b=+$('linkTo').value;if(!manual.some(m=>m.from===a&&m.to===b||m.from===b&&m.to===a))return;if(!confirmed('Remove the custom corridor between Room '+a+' and Room '+b+'?'))return;checkpoint();manual=manual.filter(m=>!(m.from===a&&m.to===b||m.from===b&&m.to===a));sync()};
 $('shapeMix').onchange=e=>{const mode=e.target.value;if(mode!==shapeMix){checkpoint();shapeMix=mode;sync()}};
@@ -234,45 +373,51 @@ for(const id of ['roomName','purpose','roomNotes'])$(id).oninput=e=>{const key=i
 for(const id of ['lockLayout','lockAll'])$(id).onchange=e=>{if(selected){checkpoint();selected[id]=e.target.checked;if(id==='lockAll'&&e.target.checked)selected.lockLayout=true;sync()}};
 $('down').onchange=e=>{checkpoint();stairsDown=+e.target.value||null;sync()};$('up').onchange=e=>{checkpoint();stairsUp=+e.target.value||null;sync()};
 $('grid').onchange=e=>{const next=e.target.checked;e.target.checked=!next;checkpoint();e.target.checked=next;sync()};
-$('resizeMap').onclick=()=>{const w=clamp(Math.floor(Number($('mapWidth').value)||40),20,120),h=clamp(Math.floor(Number($('mapHeight').value)||40),20,120);if(rooms.some(o=>o.x+o.w>w||o.y+o.h>h)){alert('Some rooms would be clipped. Move or resize them before shrinking the map.');$('mapWidth').value=W;$('mapHeight').value=H;return}if(w!==W||h!==H)checkpoint();W=w;H=h;$('mapWidth').value=W;$('mapHeight').value=H;sync()};
-$('generate').onclick=()=>{if(rooms.length&&!confirmed('Replace the entire current map, its room descriptions and traps? Export a backup first.'))return;checkpoint();rooms=[];selected=null;generate(false)};
-$('regenerate').onclick=()=>{if(!rooms.length||confirmed('Replace all unlocked rooms and their contents? Locked rooms and their merged groups stay.')){checkpoint();generate(true)}};
-$('blankMap').onclick=()=>{if(rooms.length&&!confirmed('Clear the current map, including every room, its notes, traps, stairs and links? Export a backup first.'))return;checkpoint();rooms=[];manual=[];stairsDown=stairsUp=null;selected=null;multi.clear();sync()};
+$('resizeMap').onclick=()=>{const w=clamp(Math.floor(Number($('mapWidth').value)||40),20,120),h=clamp(Math.floor(Number($('mapHeight').value)||40),20,120);if(rooms.some(o=>o.x+o.w>w||o.y+o.h>h)||markers.some(m=>!m.unplaced&&m.roomId===null&&(m.x>w||m.y>h))){alert('Some rooms or markers would be clipped. Move them before shrinking the map.');$('mapWidth').value=W;$('mapHeight').value=H;return}if(w!==W||h!==H)checkpoint();W=w;H=h;$('mapWidth').value=W;$('mapHeight').value=H;sync()};
+$('generate').onclick=()=>{if((rooms.length||markers.length)&&!confirmed('Replace the entire current map, its room descriptions and traps? Markers will be retained as unplaced. Export a backup first.'))return;checkpoint();detachMarkers(new Set());rooms=[];selected=null;generate(false)};
+$('regenerate').onclick=()=>{if(!rooms.length||confirmed('Replace all unlocked rooms and their contents? Locked rooms and their merged groups stay. Markers on removed rooms and corridors will be retained as unplaced.')){checkpoint();generate(true)}};
+$('blankMap').onclick=()=>{if((rooms.length||markers.length)&&!confirmed('Clear the current map, including every room, its notes, traps, stairs and links? Markers will be retained as unplaced. Export a backup first.'))return;checkpoint();detachMarkers(new Set());rooms=[];manual=[];stairsDown=stairsUp=null;selected=null;multi.clear();sync()};
 $('undo').onclick=undo;$('redo').onclick=redo;
-document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)){if(e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if(e.key.toLowerCase()==='y'){e.preventDefault();redo()}}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&placementAction){placementAction=null;sync();return}if((e.ctrlKey||e.metaKey)&&!['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)){if(e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if(e.key.toLowerCase()==='y'){e.preventDefault();redo()}}});
 function download(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),3000)}
-function exportPNG(dm){
+function exportPNG(kind){
  if(exporting)return;const ew=W*70,eh=H*70;
  if(ew*eh>40000000&&!confirm('This map is very large ('+ew+' × '+eh+' pixels). Export may be slow or fail on some devices. Continue?'))return;
  // Export to a separate canvas so pointer coordinates and cloud saving aren't disrupted.
  const out=document.createElement('canvas');out.width=ew;out.height=eh;
  const original=ctx;exporting=true;
- try{ctx=out.getContext('2d');ctx.setTransform(3.5,0,0,3.5,0,0);draw(dm,$('grid').checked,false);const filename=(dm?'forge-dm-map-':'forge-player-map-')+W+'x'+H+'.png';out.toBlob(blob=>{exporting=false;if(blob)download(blob,filename);else alert('PNG export failed. Try a smaller map.')},'image/png')}catch(err){exporting=false;alert('PNG export failed: '+err.message)}finally{ctx=original}
+ try{ctx=out.getContext('2d');ctx.setTransform(3.5,0,0,3.5,0,0);if(kind==='overlay'){const geo=geometry();drawRoomAnnotations(geo);drawPrivateMarkers(geo,false)}else draw(kind==='dm',$('grid').checked,false);const filename='forge-'+(kind==='overlay'?'gm-overlay':kind==='dm'?'dm-map':'player-map')+'-'+W+'x'+H+'.png';out.toBlob(blob=>{exporting=false;if(blob)download(blob,filename);else alert('PNG export failed. Try a smaller map.')},'image/png')}catch(err){exporting=false;alert('PNG export failed: '+err.message)}finally{ctx=original}
 }
-$('playerExport').onclick=()=>exportPNG(false);$('dmExport').onclick=()=>exportPNG(true);
-$('notesExport').onclick=()=>{const lines=rooms.map(o=>'ROOM '+o.id+' — '+o.name+'\n'+o.purpose+(o.id===stairsDown?' | Stairs down':'')+(o.id===stairsUp?' | Stairs up':'')+' | '+G.shapes[o.shape]+(o.group?' | Merged with '+groupOf(o).filter(r=>r.id!==o.id).map(r=>r.id).join(', '):'')+'\n'+(o.notes||'No special features.')+(o.trap?'\nTRAP: '+o.trap.name+'\nDescription: '+o.trap.description+'\nTrigger: '+o.trap.trigger+'\nEffect: '+o.trap.effect+'\nClue: '+o.trap.clue+'\nDisarm: '+o.trap.disarm:'')+'\n').join('\n');download(new Blob([lines],{type:'text/plain'}),'forge-dm-notes.txt')};
-function capture(){return copy({version:3,rooms,seed,stairsDown,stairsUp,layout,theme,mapWidth:W,mapHeight:H,grid:$('grid').checked,shapeMix,corridorMode,corridorWidth,manual})}
+$('playerExport').onclick=()=>exportPNG('player');$('dmExport').onclick=()=>exportPNG('dm');$('overlayExport').onclick=()=>exportPNG('overlay');
+$('revealExport').onclick=()=>{
+ const m=selectedMarker,at=m&&markerPosition(m);if(!at||m.visibility==='notes'||exporting)return;
+ const b=M.stampBounds(at,W,H),out=document.createElement('canvas');out.width=out.height=b.size*70;
+ const original=ctx;
+ try{ctx=out.getContext('2d');ctx.setTransform(3.5,0,0,3.5,-b.x*70,-b.y*70);publicGlyph(m,at);const name='forge-reveal-'+M.label(m.id)+'-x'+b.x+'-y'+b.y+'-'+b.size+'x'+b.size+'.png';out.toBlob(blob=>{if(blob)download(blob,name);else alert('Reveal export failed.')},'image/png')}catch(err){alert('Reveal export failed: '+err.message)}finally{ctx=original}
+};
+$('notesExport').onclick=()=>{const lines=rooms.map(o=>'ROOM '+o.id+' — '+o.name+'\n'+o.purpose+(o.id===stairsDown?' | Stairs down':'')+(o.id===stairsUp?' | Stairs up':'')+' | '+G.shapes[o.shape]+(o.group?' | Merged with '+groupOf(o).filter(r=>r.id!==o.id).map(r=>r.id).join(', '):'')+'\n'+(o.notes||'No special features.')+(o.trap?'\nTRAP: '+o.trap.name+'\nDescription: '+o.trap.description+'\nTrigger: '+o.trap.trigger+'\nEffect: '+o.trap.effect+'\nClue: '+o.trap.clue+'\nDisarm: '+o.trap.disarm:'')+'\n').join('\n');const markerLines=markers.map(m=>{const at=markerPosition(m),b=at&&M.stampBounds(at,W,H);return M.label(m.id)+' — '+m.label+' ('+M.presets[m.type].label+')\nVisibility: '+M.visibility[m.visibility]+' | Status: '+m.status+'\nLocation: '+(at?(m.roomId!==null?'Room '+m.roomId:'Corridor')+' · X '+at.x+', Y '+at.y:'Needs placement')+(b?' | Reveal stamp top-left X '+b.x+', Y '+b.y+' · '+b.size+'×'+b.size+' squares (zero-based)':'')+'\nDestination / objective: '+(m.destination||'—')+'\nDiscovery / opening: '+(m.discovery||'—')+'\nDM notes: '+(m.notes||'—')}).join('\n\n');download(new Blob([lines+'\n\nDM MARKERS\n'+(markerLines||'No markers.')],{type:'text/plain'}),'forge-dm-notes.txt')};
+function capture(){return copy({version:4,rooms,markers,markerSequence,seed,stairsDown,stairsUp,layout,theme,mapWidth:W,mapHeight:H,grid:$('grid').checked,shapeMix,corridorMode,corridorWidth,manual})}
 function validate(o){
- if(!o||![2,3].includes(o.version)||!Array.isArray(o.rooms)||o.rooms.length>500)throw Error('Unsupported or oversized project');
+ if(!o||![2,3,4].includes(o.version)||!Array.isArray(o.rooms)||o.rooms.length>500)throw Error('Unsupported or oversized project');
  const w=o.mapWidth??40,h=o.mapHeight??40;if(!Number.isInteger(w)||!Number.isInteger(h)||w<20||w>120||h<20||h>120)throw Error('Invalid map dimensions');
  const ids=new Set(),normalized=[];
  for(const q of o.rooms){
   if(!q||!Number.isSafeInteger(q.id)||q.id<1||q.id>1000000||ids.has(q.id)||![q.x,q.y,q.w,q.h].every(Number.isInteger)||q.x<0||q.y<0||q.w<3||q.h<3||q.x+q.w>w||q.y+q.h>h||typeof q.name!=='string'||typeof q.notes!=='string')throw Error('Invalid room geometry or data');
   ids.add(q.id);
   const r={...createRoom(q.id,q.x,q.y,q.w,q.h),name:q.name,purpose:typeof q.purpose==='string'?q.purpose:'Ordinary',notes:q.notes,trap:q.trap?copy(q.trap):null,lockLayout:!!q.lockLayout,lockAll:!!q.lockAll};
-  if(o.version===3){if(!Object.hasOwn(G.shapes,q.shape)||![0,90,180,270].includes(q.rotation)||q.group!==null&&(!Number.isSafeInteger(q.group)||q.group<1))throw Error('Invalid shape or merge group');r.shape=q.shape;r.rotation=q.rotation;r.group=q.group;r.detail=Number.isInteger(q.detail)?clamp(q.detail,20,75):45}
+  if(o.version>=3){if(!Object.hasOwn(G.shapes,q.shape)||![0,90,180,270].includes(q.rotation)||q.group!==null&&(!Number.isSafeInteger(q.group)||q.group<1))throw Error('Invalid shape or merge group');r.shape=q.shape;r.rotation=q.rotation;r.group=q.group;r.detail=Number.isInteger(q.detail)?clamp(q.detail,20,75):45}
   if(!G.connected(G.cells(r)))throw Error('Room '+r.id+' has disconnected shape geometry');
   normalized.push(r);
  }
- const links=o.version===3?o.manual||[]:[];
+ const links=o.version>=3?o.manual||[]:[];
  if(!Array.isArray(links)||links.length>1000||links.some(m=>!m||!ids.has(m.from)||!ids.has(m.to)||m.from===m.to||![1,2,3,4].includes(m.width)))throw Error('Invalid custom corridors');
  for(const g of G.groupRooms(normalized))if(g.length===1)g[0].group=null;else if(!G.connected(G.union(g.map(G.cells))))throw Error('Invalid disconnected merge group');
- return {rooms:normalized,w,h,ids,links:copy(links)}
+ const marks=o.version===4?M.normalize(o.markers||[],ids,w,h):[];return {rooms:normalized,w,h,ids,links:copy(links),marks}
 }
 function applyProject(o,reset){
- const {rooms:rs,w,h,ids,links}=validate(o);
+ const {rooms:rs,w,h,ids,links,marks}=validate(o);
  W=w;H=h;rooms=rs;seed=Number(o.seed)||1;stairsDown=o.stairsDown===null?null:ids.has(o.stairsDown)?o.stairsDown:rooms[0]?.id??null;stairsUp=o.stairsUp===null?null:ids.has(o.stairsUp)?o.stairsUp:rooms.at(-1)?.id??null;
- theme=Object.hasOwn(themeNotes,o.theme)?o.theme:'crypt';layout=['dungeon','hybrid','open','arena'].includes(o.layout)?o.layout:'dungeon';shapeMix=o.shapeMix==='varied'?'varied':'classic';corridorMode=o.corridorMode==='manual'?'manual':'auto';corridorWidth=[1,2,3,4].includes(o.corridorWidth)?o.corridorWidth:2;manual=links;
+ theme=Object.hasOwn(themeNotes,o.theme)?o.theme:'crypt';layout=['dungeon','hybrid','open','arena'].includes(o.layout)?o.layout:'dungeon';shapeMix=o.shapeMix==='varied'?'varied':'classic';corridorMode=o.corridorMode==='manual'?'manual':'auto';corridorWidth=[1,2,3,4].includes(o.corridorWidth)?o.corridorWidth:2;manual=links;markers=marks;markerSequence=Math.max(reset?0:markerSequence,Number.isSafeInteger(o.markerSequence)&&o.markerSequence<10000000?o.markerSequence:0,...markers.map(m=>m.id),0);selectedMarker=markers.find(m=>m.id===selectedMarker?.id)||null;placementAction=null;
  $('mapWidth').value=W;$('mapHeight').value=H;$('layout').value=layout;$('theme').value=theme;$('count').value=rooms.length||12;$('grid').checked=o.grid!==false;
  if(reset){history=[];future=[];editStamp=''}selected=rooms.find(r=>r.id===selected?.id)||rooms[0]||null;multi=new Set(groupOf(selected).map(r=>r.id));cache=null;sync();
 }
@@ -280,12 +425,19 @@ function restore(o){applyProject(o,true)}
 // Never autosave an intermediate drag; commit at pointer release.
 window.forgeEditor={capture:()=>drag?copy(drag.before):capture(),restore};
 $('save').onclick=()=>download(new Blob([JSON.stringify(capture(),null,2)],{type:'application/json'}),'forge-floor-backup.json');
-$('load').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{let o=JSON.parse(await f.text());if(o.kind==='forge-floor')o=o.floor?.project;validate(o);if(rooms.length&&!confirmed('Load this backup in place of the currently open map? Export your current map first.'))return;checkpoint();applyProject(o,false)}catch(err){alert('Could not load project: '+err.message)}finally{e.target.value=''}};
-if(document.body?.dataset?.preview==='workshop'){
+$('load').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{let o=JSON.parse(await f.text());if(o.kind==='forge-floor')o=o.floor?.project;validate(o);if((rooms.length||markers.length)&&!confirmed('Load this backup in place of the currently open map? Export your current map first.'))return;checkpoint();applyProject(o,false)}catch(err){alert('Could not load project: '+err.message)}finally{e.target.value=''}};
+refreshPresetOptions();
+if(document.body?.dataset?.preview==='workshop'||document.body?.dataset?.preview==='markers'){
  W=48;H=40;layout='dungeon';theme='crypt';shapeMix='varied';seed=427;
  const a=createRoom(1,4,4,21,21,'ring'),b=createRoom(2,4,4,21,21,'cross'),c=createRoom(3,32,4,9,9,'circle'),d=createRoom(4,31,21,12,11,'l'),e=createRoom(5,5,31,10,6,'octagon');
  a.group=b.group=1;a.name='Outer ring';b.name='Central cross';c.name='Arrival chamber';d.name='Side chamber';e.name='Exit chamber';
- rooms=[a,b,c,d,e];stairsDown=3;stairsUp=5;selected=c;multi=new Set([3]);$('mapWidth').value=W;$('mapHeight').value=H;$('count').value=5;sync();
+ rooms=[a,b,c,d,e];stairsDown=3;stairsUp=5;selected=c;multi=new Set([3]);
+ if(document.body?.dataset?.preview==='markers'){
+  const geo=geometry();for(const [type,point,label,destination] of [['maintenance',{x:4,y:14.5},'Maintenance chamber entrance','Service area A'],['secret',{x:38.5,y:32},'Hidden passage','Service corridor'],['repair',{x:14.5,y:14.5},'Damaged mechanism','Repair objective A'],['treasure',{x:35.5,y:8.5},'Supply cache',''],['door',{x:34.5,y:21},'Entrance door','']]){
+   const at=M.findPlacement(type,point,rooms,geo,W,H);if(at)markers.push({id:nextMarkerId(),...M.defaults(type),...at,label,destination});
+  }mode='markers';selectedMarker=markers[0]||null;
+ }
+ $('mapWidth').value=W;$('mapHeight').value=H;$('count').value=5;sync();
 }else generate(false);
 syncHistory();if(window.parent===window)document.body?.classList.add('standalone');
 })();

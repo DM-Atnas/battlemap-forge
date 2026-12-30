@@ -20,6 +20,19 @@ async function ensureSession(){
 }
 const api=(table,query='',options={})=>request('/rest/v1/'+table+(query?'?'+query:''),options);
 const write=(table,body,query='',method='POST')=>api(table,query,{method,body,headers:{Prefer:'return=representation'}});
+// Same-origin editor bridge. Only the signed-in, allowlisted DM can access
+// private marker presets; all other library kinds remain untouched.
+window.forgeMarkerLibrary={
+ async list(){if(!session||!owner)throw Error('Sign in to use your preset library.');return await api('forge_library','select=id,name,template&kind=eq.marker&archived=eq.false&order=name.asc')},
+ async create(name,template){
+  if(!session||!owner)throw Error('Sign in to save your preset.');
+  const clean=String(name).trim().slice(0,120);if(!clean||!template||typeof template.type!=='string')throw Error('Invalid preset.');
+  const safe=Object.fromEntries(['type','label','visibility','status','notes','discovery','destination'].map(k=>[k,typeof template[k]==='string'?template[k].slice(0,k==='notes'?5000:k==='discovery'?2000:k==='destination'?240:120):'']));
+  const rows=await write('forge_library',{owner_id:owner,kind:'marker',name:clean,template:safe});
+  if(!rows?.length)throw Error('Preset was not saved.');const {id,template:stored,name:storedName}=rows[0];return {id,name:storedName,template:stored}
+ }
+};
+
 function selectOptions(el,items,label,current,placeholder){el.replaceChildren();let opt=new Option(placeholder,'');el.add(opt);for(const row of items)el.add(new Option(label(row),row.id));el.value=current||'';}
 function download(data,name){const b=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function cleanName(x){return x.trim().slice(0,120)}
@@ -58,7 +71,7 @@ async function openFloor(id){
  const f=data[0];activeFloor=f;editor=null;conflict=false;currentReady=clone(f.readiness||{});savedReady=JSON.stringify(currentReady);savedProject=JSON.stringify(f.project||{});lastProject=savedProject;dirtyAt=Date.now();
  $('floor-title').textContent='Floor '+f.floor_number+' — '+f.name;renderReady();$('empty-floor').hidden=true;$('floor-workspace').hidden=false;status('Loading map…');
  frame.hidden=false;
- await new Promise((resolve,reject)=>{frame.onload=()=>{try{const e=frame.contentWindow.forgeEditor;if(!e)throw Error('Map editor failed to start.');if(f.project?.version)e.restore(f.project);editor=e;lastProject=JSON.stringify(editor.capture());if(f.project?.version){savedProject=lastProject;status('Cloud save up to date','saved')}else{status('New map — saving initial layout');dirtyAt=Date.now()}resolve()}catch(err){reject(err)}};frame.src='editor.html?v=3';});
+ await new Promise((resolve,reject)=>{frame.onload=()=>{try{const e=frame.contentWindow.forgeEditor;if(!e)throw Error('Map editor failed to start.');if(f.project?.version)e.restore(f.project);editor=e;lastProject=JSON.stringify(editor.capture());if(f.project?.version){savedProject=lastProject;status('Cloud save up to date','saved')}else{status('New map — saving initial layout');dirtyAt=Date.now()}resolve()}catch(err){reject(err)}};frame.src='editor.html?v=4';});
  renderFloors();
 }
 async function saveFloor(force=false){
